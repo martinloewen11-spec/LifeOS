@@ -1,4 +1,4 @@
-const CACHE_NAME = "lifeos-offline-v6";
+const CACHE_NAME = "lifeos-offline-v7";
 const APP_FILES = [
   "./",
   "./index.html",

@@ -2,7 +2,7 @@
 "use strict";
 const KEY="lifeos-stylefood-v2";
 const defaults={clothes:[],outfits:[],recipes:[],shopping:[]};
-const load=()=>{try{return {...defaults,...JSON.parse(localStorage.getItem(KEY)||"{}")}}catch{return {...defaults}}};
+const load=()=>{try{const current=localStorage.getItem(KEY);if(current)return {...defaults,...JSON.parse(current)};const legacy=JSON.parse(localStorage.getItem("lifeos-stylefood-v1")||"{}");const clothes=(legacy.clothes||[]).map(x=>({...x,category:x.category==="Accessoire"?"Accessoires":x.category}));return {...defaults,...legacy,clothes}}catch{return {...defaults}}};
 let data=load(),pendingPhoto="";
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -81,7 +81,7 @@ $("generateOutfit")?.addEventListener("click",generate);
 $("createManualOutfit")?.addEventListener("click",createManual);
 document.querySelectorAll("[data-style-tab]").forEach(b=>b.addEventListener("click",()=>switchTab(b.dataset.styleTab)));
 document.addEventListener("click",e=>{
- const del=e.target.closest("[data-clothes-delete]");if(del){data.clothes=data.clothes.filter(x=>x.id!==del.dataset.clothesDelete);data.outfits=data.outfits.filter(o=>(o.items||[]).some(id=>data.clothes.some(c=>c.id===id))||!(o.items||[]).includes(del.dataset.clothesDelete));save();renderWardrobe();renderSaved();refreshSelectors()}
+ const del=e.target.closest("[data-clothes-delete]");if(del){data.clothes=data.clothes.filter(x=>x.id!==del.dataset.clothesDelete);data.outfits=data.outfits.filter(o=>!(o.items||[]).includes(del.dataset.clothesDelete));save();renderWardrobe();renderSaved();refreshSelectors()}
  const od=e.target.closest("[data-outfit-delete]");if(od){data.outfits=data.outfits.filter(o=>o.id!==od.dataset.outfitDelete);save();renderSaved()}
  const load=e.target.closest("[data-outfit-load]");if(load){const o=data.outfits.find(x=>x.id===load.dataset.outfitLoad);if(o){switchTab("creator");$("outfitStyle").value=o.style;$("outfitOccasion").value=o.occasion;renderOutfitPreview(outfitItems(o.items||[]),o.style,o.occasion)}}
 });

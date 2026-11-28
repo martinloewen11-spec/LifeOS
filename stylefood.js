@@ -1,21 +1,99 @@
 (() => {
 "use strict";
-const KEY="lifeos-stylefood-v1";
-const load=()=>{try{return Object.assign({clothes:[],recipes:[],shopping:[]},JSON.parse(localStorage.getItem(KEY)||"{}"))}catch(e){return {clothes:[],recipes:[],shopping:[]}}};
-let data=load();
-const save=()=>localStorage.setItem(KEY,JSON.stringify(data));
-const esc=v=>String(v||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
-const makeId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
-function render(){
- const clothes=document.getElementById("styleList"),recipes=document.getElementById("recipeList"),shopping=document.getElementById("shoppingList");
- if(clothes)clothes.innerHTML=data.clothes.length?data.clothes.map(x=>'<article class="lifestyle-card"><h3>'+esc(x.name)+'</h3><p>'+esc(x.category)+(x.color?" · "+esc(x.color):"")+'</p>'+(x.note?'<p>'+esc(x.note)+'</p>':"")+'<div class="lifestyle-actions"><button data-life-delete="clothes" data-id="'+x.id+'">Entfernen</button></div></article>').join(""):'<p class="empty-state">Noch keine Einträge. Füge oben dein erstes Kleidungsstück oder eine Outfit-Idee hinzu.</p>';
+const KEY="lifeos-stylefood-v2";
+const defaults={clothes:[],outfits:[],recipes:[],shopping:[]};
+const load=()=>{try{return {...defaults,...JSON.parse(localStorage.getItem(KEY)||"{}")}}catch{return {...defaults}}};
+let data=load(),pendingPhoto="";
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const notify=m=>{const t=$("toast");if(t){t.textContent=m;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),2200)}};
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data));return true}catch(e){notify("Der Speicher ist voll. Bitte verwende ein kleineres Foto.");return false}}
+const tops=["T-Shirts","Longsleeves","Pullover & Hoodies"];
+function image(x,cls=""){return x.photo?'<img class="'+cls+'" src="'+x.photo+'" alt="'+esc(x.name)+'">':'<div class="wardrobe-placeholder '+cls+'">◈</div>'}
+function renderWardrobe(){
+ const root=$("wardrobeList");if(!root)return;
+ $("wardrobeCount").textContent=data.clothes.length+" Stück";
+ root.innerHTML=data.clothes.length?data.clothes.map(x=>'<article class="wardrobe-card">'+image(x)+'<div class="wardrobe-info"><b>'+esc(x.name)+'</b><small>'+esc(x.category)+' · '+esc(x.color||"Keine Farbe")+'</small><small>'+esc([x.brand,x.type].filter(Boolean).join(" · "))+'</small>'+(x.note?'<small>'+esc(x.note)+'</small>':"")+'</div><button type="button" class="delete-button" data-clothes-delete="'+x.id+'" aria-label="Kleidungsstück entfernen">×</button></article>').join(""):'<div class="empty-state">Dein Kleiderschrank ist noch leer. Füge oben dein erstes Kleidungsstück hinzu.</div>';
+}
+function optionsFor(selectId,cats,optional){
+ const el=$(selectId);if(!el)return;
+ const items=data.clothes.filter(x=>cats.includes(x.category));
+ el.innerHTML=(optional?'<option value="">Nicht auswählen</option>': '<option value="">Bitte auswählen</option>')+items.map(x=>'<option value="'+x.id+'">'+esc(x.name)+' · '+esc(x.color||x.category)+'</option>').join("");
+ el.disabled=!items.length;
+}
+function refreshSelectors(){
+ optionsFor("manualPants",["Hosen"],false);optionsFor("manualTop",tops,false);
+ optionsFor("manualJacket",["Jacken"],true);optionsFor("manualShoes",["Schuhe"],true);optionsFor("manualAccessory",["Accessoires"],true);
+}
+function getById(value){return data.clothes.find(x=>x.id===value)}
+function outfitItems(ids){return ids.map(getById).filter(Boolean)}
+function renderOutfitPreview(items,style,occasion){
+ const root=$("outfitPreview");if(!items.length){root.className="outfit-preview empty-state";root.textContent="Wähle mindestens eine Hose und ein Oberteil aus.";return}
+ root.className="outfit-preview";
+ root.innerHTML='<div class="outfit-preview-head"><div><p class="eyebrow">DEINE KOMBINATION</p><h3>'+esc(style)+' · '+esc(occasion)+'</h3></div></div><div class="outfit-collage">'+items.map(x=>'<div class="outfit-piece">'+image(x)+'<b>'+esc(x.name)+'</b><small>'+esc(x.category)+'</small></div>').join("")+'</div><form id="saveOutfitForm" class="save-outfit-form"><input id="saveOutfitName" maxlength="80" placeholder="Name für dein Outfit" value="'+esc(style+" · "+occasion)+'" required><button class="primary-button">Outfit speichern</button></form>';
+ $("saveOutfitForm").addEventListener("submit",e=>{e.preventDefault();const name=$("saveOutfitName").value.trim();if(!name)return;data.outfits.unshift({id:id(),name,style,occasion,items:items.map(x=>x.id),created:new Date().toISOString()});if(save()){renderSaved();notify("Outfit gespeichert.")}});
+}
+function renderSaved(){
+ const root=$("savedOutfits");if(!root)return;
+ $("savedOutfitCount").textContent=data.outfits.length+" gespeichert";
+ root.innerHTML=data.outfits.length?data.outfits.map(o=>{const items=outfitItems(o.items||[]);return '<article class="saved-outfit"><div><b>'+esc(o.name)+'</b><small>'+esc(o.style)+' · '+esc(o.occasion)+'</small></div><div class="saved-outfit-grid">'+items.map(x=>image(x)).join("")+'</div><div class="lifestyle-actions"><button type="button" data-outfit-load="'+o.id+'">Ansehen</button><button type="button" data-outfit-delete="'+o.id+'">Entfernen</button></div></article>'}).join(""):'<div class="empty-state">Hier erscheinen deine gespeicherten Outfits.</div>';
+}
+function choose(list){return list.length?list[Math.floor(Math.random()*list.length)]:null}
+function generate(){
+ const pants=choose(data.clothes.filter(x=>x.category==="Hosen")),top=choose(data.clothes.filter(x=>tops.includes(x.category)));
+ if(!pants||!top){notify("Füge zuerst mindestens eine Hose und ein Oberteil hinzu.");return}
+ const items=[pants,top,choose(data.clothes.filter(x=>x.category==="Jacken")),choose(data.clothes.filter(x=>x.category==="Schuhe")),choose(data.clothes.filter(x=>x.category==="Accessoires"))].filter(Boolean);
+ renderOutfitPreview(items,$("outfitStyle").value,$("outfitOccasion").value);
+}
+function createManual(){
+ const p=getById($("manualPants").value),t=getById($("manualTop").value);
+ if(!p||!t){notify("Bitte wähle mindestens eine Hose und ein Oberteil.");return}
+ const items=[p,t,getById($("manualJacket").value),getById($("manualShoes").value),getById($("manualAccessory").value)].filter(Boolean);
+ renderOutfitPreview(items,$("outfitStyle").value,$("outfitOccasion").value);
+}
+function switchTab(name){
+ document.querySelectorAll("[data-style-tab]").forEach(b=>b.classList.toggle("selected",b.dataset.styleTab===name));
+ document.querySelectorAll("[data-style-panel]").forEach(p=>p.hidden=p.dataset.stylePanel!==name);
+ if(name==="creator")refreshSelectors();
+ if(name==="saved")renderSaved();
+}
+async function readPhoto(file){
+ if(!file)return "";
+ if(!file.type.startsWith("image/")){notify("Bitte wähle eine Bilddatei.");return ""}
+ try{
+  const bitmap=await createImageBitmap(file),scale=Math.min(1,900/Math.max(bitmap.width,bitmap.height)),canvas=document.createElement("canvas");
+  canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);
+  canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);
+  return canvas.toDataURL("image/jpeg",.76);
+ }catch{return await new Promise(resolve=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>resolve("");reader.readAsDataURL(file)})}
+}
+function setPendingPhoto(value){pendingPhoto=value;$("stylePhotoPreview").hidden=!value;$("stylePhotoPreview").innerHTML=value?'<img src="'+value+'" alt="Foto-Vorschau">':"";$("removeStylePhoto").hidden=!value}
+$("styleCamera")?.addEventListener("change",async e=>{pendingPhoto=await readPhoto(e.target.files[0]);setPendingPhoto(pendingPhoto)});
+$("styleGallery")?.addEventListener("change",async e=>{pendingPhoto=await readPhoto(e.target.files[0]);setPendingPhoto(pendingPhoto)});
+$("removeStylePhoto")?.addEventListener("click",()=>{pendingPhoto="";$("styleCamera").value="";$("styleGallery").value="";setPendingPhoto("")});
+$("styleForm")?.addEventListener("submit",e=>{
+ e.preventDefault();const name=$("styleName").value.trim();if(!name)return;
+ data.clothes.unshift({id:id(),name,category:$("styleCategory").value,color:$("styleColor").value.trim(),brand:$("styleBrand").value.trim(),type:$("styleType").value.trim(),note:$("styleNote").value.trim(),photo:pendingPhoto});
+ if(save()){e.target.reset();pendingPhoto="";$("styleCamera").value="";$("styleGallery").value="";setPendingPhoto("");renderWardrobe();refreshSelectors();notify("Im Kleiderschrank gespeichert.")}
+});
+$("generateOutfit")?.addEventListener("click",generate);
+$("createManualOutfit")?.addEventListener("click",createManual);
+document.querySelectorAll("[data-style-tab]").forEach(b=>b.addEventListener("click",()=>switchTab(b.dataset.styleTab)));
+document.addEventListener("click",e=>{
+ const del=e.target.closest("[data-clothes-delete]");if(del){data.clothes=data.clothes.filter(x=>x.id!==del.dataset.clothesDelete);data.outfits=data.outfits.filter(o=>(o.items||[]).some(id=>data.clothes.some(c=>c.id===id))||!(o.items||[]).includes(del.dataset.clothesDelete));save();renderWardrobe();renderSaved();refreshSelectors()}
+ const od=e.target.closest("[data-outfit-delete]");if(od){data.outfits=data.outfits.filter(o=>o.id!==od.dataset.outfitDelete);save();renderSaved()}
+ const load=e.target.closest("[data-outfit-load]");if(load){const o=data.outfits.find(x=>x.id===load.dataset.outfitLoad);if(o){switchTab("creator");$("outfitStyle").value=o.style;$("outfitOccasion").value=o.occasion;renderOutfitPreview(outfitItems(o.items||[]),o.style,o.occasion)}}
+});
+/* Existing recipes and shopping list remain in the same isolated store. */
+function renderFood(){
+ const recipes=$("recipeList"),shopping=$("shoppingList");
  if(recipes)recipes.innerHTML=data.recipes.length?data.recipes.map(x=>'<article class="lifestyle-card"><h3>'+esc(x.name)+'</h3>'+(x.ingredients?'<p><b>Zutaten</b><br>'+esc(x.ingredients)+'</p>':"")+(x.steps?'<p><b>Zubereitung / Notizen</b><br>'+esc(x.steps)+'</p>':"")+'<div class="lifestyle-actions"><button data-life-delete="recipes" data-id="'+x.id+'">Entfernen</button></div></article>').join(""):'<p class="empty-state">Noch keine Rezepte gespeichert.</p>';
  if(shopping)shopping.innerHTML=data.shopping.map(x=>'<div class="shopping-row '+(x.done?"done":"")+'"><input type="checkbox" data-shop-toggle="'+x.id+'" '+(x.done?"checked":"")+' aria-label="Erledigt"><span>'+esc(x.name)+'</span><button data-life-delete="shopping" data-id="'+x.id+'">Entfernen</button></div>').join("");
 }
-document.getElementById("styleForm")?.addEventListener("submit",e=>{e.preventDefault();const name=document.getElementById("styleName").value.trim();if(!name)return;data.clothes.unshift({id:makeId(),name,category:document.getElementById("styleCategory").value,color:document.getElementById("styleColor").value.trim(),note:document.getElementById("styleNote").value.trim()});save();e.target.reset();render()});
-document.getElementById("recipeForm")?.addEventListener("submit",e=>{e.preventDefault();const name=document.getElementById("recipeName").value.trim();if(!name)return;data.recipes.unshift({id:makeId(),name,ingredients:document.getElementById("recipeIngredients").value.trim(),steps:document.getElementById("recipeSteps").value.trim()});save();e.target.reset();render()});
-document.getElementById("shoppingForm")?.addEventListener("submit",e=>{e.preventDefault();const input=document.getElementById("shoppingItem"),name=input.value.trim();if(!name)return;data.shopping.push({id:makeId(),name,done:false});save();input.value="";render()});
-document.addEventListener("click",e=>{const b=e.target.closest("[data-life-delete]");if(!b)return;const key=b.dataset.lifeDelete;data[key]=data[key].filter(x=>x.id!==b.dataset.id);save();render()});
-document.addEventListener("change",e=>{const b=e.target.closest("[data-shop-toggle]");if(!b)return;const x=data.shopping.find(i=>i.id===b.dataset.shopToggle);if(x){x.done=b.checked;save();render()}});
-render();
+$("recipeForm")?.addEventListener("submit",e=>{e.preventDefault();const name=$("recipeName").value.trim();if(!name)return;data.recipes.unshift({id:id(),name,ingredients:$("recipeIngredients").value.trim(),steps:$("recipeSteps").value.trim()});if(save()){e.target.reset();renderFood()}});
+$("shoppingForm")?.addEventListener("submit",e=>{e.preventDefault();const input=$("shoppingItem"),name=input.value.trim();if(!name)return;data.shopping.push({id:id(),name,done:false});if(save()){input.value="";renderFood()}});
+document.addEventListener("click",e=>{const b=e.target.closest("[data-life-delete]");if(!b)return;const key=b.dataset.lifeDelete;data[key]=data[key].filter(x=>x.id!==b.dataset.id);save();renderFood()});
+document.addEventListener("change",e=>{const b=e.target.closest("[data-shop-toggle]");if(!b)return;const x=data.shopping.find(i=>i.id===b.dataset.shopToggle);if(x){x.done=b.checked;save();renderFood()}});
+renderWardrobe();renderFood();renderSaved();
 })();

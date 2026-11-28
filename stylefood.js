@@ -39,12 +39,30 @@ function renderSaved(){
  $("savedOutfitCount").textContent=data.outfits.length+" gespeichert";
  root.innerHTML=data.outfits.length?data.outfits.map(o=>{const items=outfitItems(o.items||[]);return '<article class="saved-outfit"><div><b>'+esc(o.name)+'</b><small>'+esc(o.style)+' · '+esc(o.occasion)+'</small></div><div class="saved-outfit-grid">'+items.map(x=>image(x)).join("")+'</div><div class="lifestyle-actions"><button type="button" data-outfit-load="'+o.id+'">Ansehen</button><button type="button" data-outfit-delete="'+o.id+'">Entfernen</button></div></article>'}).join(""):'<div class="empty-state">Hier erscheinen deine gespeicherten Outfits.</div>';
 }
-function choose(list){return list.length?list[Math.floor(Math.random()*list.length)]:null}
+function chooseStyled(list,style,occasion){
+ if(!list.length)return null;
+ const score=x=>{
+  const text=[x.name,x.color,x.brand,x.type,x.category].join(" ").toLowerCase();let n=0;
+  if(style==="All Black"&&/(schwarz|black|anthrazit|dunkel)/.test(text))n+=5;
+  if(style==="Streetwear"&&/(baggy|oversized|cargo|street|graphic|wide|sneaker)/.test(text))n+=4;
+  if(style==="Clean / Minimalistisch"&&/(weiß|white|schwarz|black|grau|grey|beige|navy|straight|minimal)/.test(text))n+=4;
+  if(style==="Casual"&&/(basic|regular|straight|denim|jeans|hoodie)/.test(text))n+=3;
+  if(style==="Sportlich"&&/(sport|training|track|sneaker|funktion)/.test(text))n+=4;
+  if(style==="Elegant"&&/(schwarz|black|navy|beige|straight|clean|leder)/.test(text))n+=4;
+  if(occasion==="Sport"&&/(sport|training|track|sneaker)/.test(text))n+=3;
+  if(occasion==="Schule"&&/(basic|clean|straight|hoodie|sneaker)/.test(text))n+=2;
+  if(occasion==="Besonderer Anlass"&&/(elegant|clean|leder|schwarz|black)/.test(text))n+=2;
+  return n;
+ };
+ const weighted=list.map(x=>({x,w:1+score(x)})),total=weighted.reduce((a,x)=>a+x.w,0);let r=Math.random()*total;
+ for(const item of weighted){r-=item.w;if(r<=0)return item.x}return list[list.length-1];
+}
 function generate(){
- const pants=choose(data.clothes.filter(x=>x.category==="Hosen")),top=choose(data.clothes.filter(x=>tops.includes(x.category)));
+ const style=$("outfitStyle").value,occasion=$("outfitOccasion").value;
+ const pants=chooseStyled(data.clothes.filter(x=>x.category==="Hosen"),style,occasion),top=chooseStyled(data.clothes.filter(x=>tops.includes(x.category)),style,occasion);
  if(!pants||!top){notify("Füge zuerst mindestens eine Hose und ein Oberteil hinzu.");return}
- const items=[pants,top,choose(data.clothes.filter(x=>x.category==="Jacken")),choose(data.clothes.filter(x=>x.category==="Schuhe")),choose(data.clothes.filter(x=>x.category==="Accessoires"))].filter(Boolean);
- renderOutfitPreview(items,$("outfitStyle").value,$("outfitOccasion").value);
+ const items=[pants,top,chooseStyled(data.clothes.filter(x=>x.category==="Jacken"),style,occasion),chooseStyled(data.clothes.filter(x=>x.category==="Schuhe"),style,occasion),chooseStyled(data.clothes.filter(x=>x.category==="Accessoires"),style,occasion)].filter(Boolean);
+ renderOutfitPreview(items,style,occasion);
 }
 function createManual(){
  const p=getById($("manualPants").value),t=getById($("manualTop").value);

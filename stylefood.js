@@ -3,7 +3,7 @@
 const KEY="lifeos-stylefood-v2";
 const defaults={clothes:[],outfits:[],recipes:[],shopping:[]};
 const load=()=>{try{const current=localStorage.getItem(KEY);if(current)return {...defaults,...JSON.parse(current)};const legacy=JSON.parse(localStorage.getItem("lifeos-stylefood-v1")||"{}");const clothes=(legacy.clothes||[]).map(x=>({...x,category:x.category==="Accessoire"?"Accessoires":x.category}));return {...defaults,...legacy,clothes}}catch{return {...defaults}}};
-let data=load(),pendingPhoto="";
+let data=load(),pendingPhoto="",pendingOriginalPhoto="";
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -86,14 +86,47 @@ async function readPhoto(file){
   return canvas.toDataURL("image/jpeg",.76);
  }catch{return await new Promise(resolve=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>resolve("");reader.readAsDataURL(file)})}
 }
-function setPendingPhoto(value){pendingPhoto=value;$("stylePhotoPreview").hidden=!value;$("stylePhotoPreview").innerHTML=value?'<img src="'+value+'" alt="Foto-Vorschau">':"";$("removeStylePhoto").hidden=!value}
-$("styleCamera")?.addEventListener("change",async e=>{pendingPhoto=await readPhoto(e.target.files[0]);setPendingPhoto(pendingPhoto)});
-$("styleGallery")?.addEventListener("change",async e=>{pendingPhoto=await readPhoto(e.target.files[0]);setPendingPhoto(pendingPhoto)});
-$("removeStylePhoto")?.addEventListener("click",()=>{pendingPhoto="";$("styleCamera").value="";$("styleGallery").value="";setPendingPhoto("")});
+function setPendingPhoto(value){pendingPhoto=value;$("stylePhotoPreview").hidden=!value;$("stylePhotoPreview").innerHTML=value?'<img src="'+value+'" alt="Lokal bearbeitetes Kleidungsfoto">':"";$("removeStylePhoto").hidden=!value}
+async function makeLocal3D(source){
+ if(!source)return "";
+ try{
+  const img=await new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=reject;im.src=source});
+  const scale=Math.min(1,700/Math.max(img.naturalWidth,img.naturalHeight));
+  const w=Math.max(1,Math.round(img.naturalWidth*scale)),h=Math.max(1,Math.round(img.naturalHeight*scale));
+  const base=document.createElement("canvas");base.width=w;base.height=h;
+  const bctx=base.getContext("2d",{willReadFrequently:true});bctx.drawImage(img,0,0,w,h);
+  const frame=bctx.getImageData(0,0,w,h),px=frame.data,count=w*h;
+  const sample=(x,y)=>{const k=(y*w+x)*4;return [px[k],px[k+1],px[k+2]]};
+  const corners=[sample(0,0),sample(w-1,0),sample(0,h-1),sample(w-1,h-1)];
+  const bg=[0,1,2].map(n=>corners.reduce((a,c)=>a+c[n],0)/4);
+  const seen=new Uint8Array(count),stack=new Int32Array(count);let top=0;
+  const add=(i)=>{if(i<0||i>=count||seen[i])return;const k=i*4,dr=px[k]-bg[0],dg=px[k+1]-bg[1],db=px[k+2]-bg[2];if(Math.sqrt(dr*dr+dg*dg+db*db)<66){seen[i]=1;stack[top++]=i}};
+  for(let x=0;x<w;x++){add(x);add((h-1)*w+x)}
+  for(let y=1;y<h-1;y++){add(y*w);add(y*w+w-1)}
+  while(top){const i=stack[--top],x=i%w,y=(i/w)|0,k=i*4;px[k+3]=0;if(x>0)add(i-1);if(x<w-1)add(i+1);if(y>0)add(i-w);if(y<h-1)add(i+w)}
+  bctx.putImageData(frame,0,0);
+  const out=document.createElement("canvas");out.width=w;out.height=h;
+  const ctx=out.getContext("2d");
+  ctx.save();ctx.shadowColor="rgba(0,0,0,.30)";ctx.shadowBlur=Math.max(8,w*.018);ctx.shadowOffsetX=w*.012;ctx.shadowOffsetY=h*.018;ctx.drawImage(base,0,0);ctx.restore();
+  ctx.drawImage(base,0,0);
+  return out.toDataURL("image/png");
+ }catch(error){return source}
+}
+async function loadClothingPhoto(file){
+ const original=await readPhoto(file);if(!original)return;
+ pendingOriginalPhoto=original;
+ notify("Foto wird lokal bearbeitet …");
+ const result=await makeLocal3D(original);
+ setPendingPhoto(result);
+ notify("Lokale 3D-Optik erstellt. Bitte Ergebnis prüfen.");
+}
+$("styleCamera")?.addEventListener("change",async e=>{await loadClothingPhoto(e.target.files[0])});
+$("styleGallery")?.addEventListener("change",async e=>{await loadClothingPhoto(e.target.files[0])});
+$("removeStylePhoto")?.addEventListener("click",()=>{pendingPhoto="";pendingOriginalPhoto="";$("styleCamera").value="";$("styleGallery").value="";setPendingPhoto("")});
 $("styleForm")?.addEventListener("submit",e=>{
  e.preventDefault();const name=$("styleName").value.trim();if(!name)return;
- data.clothes.unshift({id:id(),name,category:$("styleCategory").value,color:$("styleColor").value.trim(),brand:$("styleBrand").value.trim(),type:$("styleType").value.trim(),note:$("styleNote").value.trim(),photo:pendingPhoto});
- if(save()){e.target.reset();pendingPhoto="";$("styleCamera").value="";$("styleGallery").value="";setPendingPhoto("");renderWardrobe();refreshSelectors();notify("Im Kleiderschrank gespeichert.")}
+ data.clothes.unshift({id:id(),name,category:$("styleCategory").value,color:$("styleColor").value.trim(),brand:$("styleBrand").value.trim(),type:$("styleType").value.trim(),note:$("styleNote").value.trim(),photo:pendingPhoto,originalPhoto:pendingOriginalPhoto});
+ if(save()){e.target.reset();pendingPhoto="";pendingOriginalPhoto="";$("styleCamera").value="";$("styleGallery").value="";setPendingPhoto("");renderWardrobe();refreshSelectors();notify("Im Kleiderschrank gespeichert.")}
 });
 $("generateOutfit")?.addEventListener("click",generate);
 $("createManualOutfit")?.addEventListener("click",createManual);
